@@ -7,7 +7,8 @@ import { Loader2, LogIn } from 'lucide-react'
 import { toast } from 'sonner'
 import { IconFacebook, IconGithub } from '@/assets/brand-icons'
 import { useAuthStore } from '@/stores/auth-store'
-import { sleep, cn } from '@/lib/utils'
+import { apiService } from '@/lib/api-service'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
   Form,
@@ -51,34 +52,74 @@ export function UserAuthForm({
     },
   })
 
-  function onSubmit(data: z.infer<typeof formSchema>) {
+  async function onSubmit(data: z.infer<typeof formSchema>) {
     setIsLoading(true)
 
-    toast.promise(sleep(2000), {
-      loading: 'Signing in...',
-      success: () => {
-        setIsLoading(false)
+    try {
+      await toast.promise(
+        apiService.login(data.email, data.password),
+        {
+          loading: 'Signing in...',
+          success: (response) => {
+            // Set user and access token
+            const user = {
+              id: response.user?.id,
+              email: response.user?.email || data.email,
+              firstName: response.user?.firstName,
+              lastName: response.user?.lastName,
+              role: response.user?.role || ['user'],
+              isActive: response.user?.isActive,
+            }
 
-        // Mock successful authentication with expiry computed at success time
-        const mockUser = {
-          accountNo: 'ACC001',
-          email: data.email,
-          role: ['user'],
-          exp: Date.now() + 24 * 60 * 60 * 1000, // 24 hours from now
+            // Ensure token is a valid string
+            const token = response.token
+            if (!token || typeof token !== 'string') {
+              throw new Error('Invalid token received from server')
+            }
+
+            auth.setUser(user)
+            auth.setAccessToken(token)
+            
+            if (response.refreshToken) {
+              auth.setRefreshToken(response.refreshToken)
+            }
+
+            // Verify token is stored
+            const storedToken = localStorage.getItem('accessToken')
+            if (!storedToken || storedToken === 'undefined') {
+              console.error('Token was not stored correctly')
+            }
+
+            // Redirect to the stored location or default to dashboard
+            const targetPath = redirectTo || '/'
+            navigate({ to: targetPath, replace: true })
+
+            return `Welcome back, ${data.email}!`
+          },
+          error: (error: any) => {
+            setIsLoading(false)
+            // Log error for debugging
+            console.error('Login error details:', {
+              message: error.message,
+              response: error.response?.data,
+              status: error.response?.status,
+            })
+            
+            // Show more detailed error message
+            const errorMessage = 
+              error.response?.data?.error?.message ||
+              error.response?.data?.message ||
+              error.message ||
+              'Failed to sign in'
+            
+            return errorMessage
+          },
         }
-
-        // Set user and access token
-        auth.setUser(mockUser)
-        auth.setAccessToken('mock-access-token')
-
-        // Redirect to the stored location or default to dashboard
-        const targetPath = redirectTo || '/'
-        navigate({ to: targetPath, replace: true })
-
-        return `Welcome back, ${data.email}!`
-      },
-      error: 'Error',
-    })
+      )
+    } catch (error: any) {
+      setIsLoading(false)
+      toast.error(error.response?.data?.error?.message || error.message || 'Failed to sign in')
+    }
   }
 
   return (

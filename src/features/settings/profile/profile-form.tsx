@@ -1,10 +1,15 @@
+import { useEffect } from 'react'
 import { z } from 'zod'
 import { useFieldArray, useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { showSubmittedData } from '@/lib/show-submitted-data'
+import { useAuthStore } from '@/stores/auth-store'
+import { apiService } from '@/lib/api-service'
+import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import { Loader2 } from 'lucide-react'
 import {
   Form,
   FormControl,
@@ -25,21 +30,24 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 
 const profileFormSchema = z.object({
-  username: z
-    .string('Please enter your username.')
-    .min(2, 'Username must be at least 2 characters.')
-    .max(30, 'Username must not be longer than 30 characters.'),
-  email: z.email({
-    error: (iss) =>
-      iss.input === undefined
-        ? 'Please select an email to display.'
-        : undefined,
-  }),
-  bio: z.string().max(160).min(4),
+  firstName: z
+    .string()
+    .min(2, 'First name must be at least 2 characters.')
+    .max(50, 'First name must not be longer than 50 characters.')
+    .optional()
+    .or(z.literal('')),
+  lastName: z
+    .string()
+    .min(2, 'Last name must be at least 2 characters.')
+    .max(50, 'Last name must not be longer than 50 characters.')
+    .optional()
+    .or(z.literal('')),
+  email: z.string().email('Please enter a valid email address.'),
+  bio: z.string().max(160).optional().or(z.literal('')),
   urls: z
     .array(
       z.object({
-        value: z.url('Please enter a valid URL.'),
+        value: z.string().url('Please enter a valid URL.').optional().or(z.literal('')),
       })
     )
     .optional(),
@@ -47,20 +55,84 @@ const profileFormSchema = z.object({
 
 type ProfileFormValues = z.infer<typeof profileFormSchema>
 
-// This can come from your database or API.
-const defaultValues: Partial<ProfileFormValues> = {
-  bio: 'I own a computer.',
-  urls: [
-    { value: 'https://shadcn.com' },
-    { value: 'http://twitter.com/shadcn' },
-  ],
-}
-
 export function ProfileForm() {
+  const { auth } = useAuthStore()
+  const queryClient = useQueryClient()
+
+  // Fetch user profile
+  const { data: profile, isLoading: isLoadingProfile } = useQuery({
+    queryKey: ['user-profile'],
+    queryFn: () => apiService.getProfile(),
+    enabled: !!auth.accessToken,
+  })
+
   const form = useForm<ProfileFormValues>({
     resolver: zodResolver(profileFormSchema),
-    defaultValues,
+    defaultValues: {
+      firstName: '',
+      lastName: '',
+      email: '',
+      bio: '',
+      urls: [],
+    },
     mode: 'onChange',
+  })
+
+  // Update form when profile data is loaded
+  useEffect(() => {
+    if (profile) {
+      form.reset({
+        firstName: profile.firstName || auth.user?.firstName || '',
+        lastName: profile.lastName || auth.user?.lastName || '',
+        email: profile.email || auth.user?.email || '',
+        bio: profile.bio || '',
+        urls: profile.urls?.map((url: string) => ({ value: url })) || [],
+      })
+    } else if (auth.user) {
+      // Fallback to auth store data
+      form.reset({
+        firstName: auth.user.firstName || '',
+        lastName: auth.user.lastName || '',
+        email: auth.user.email || '',
+        bio: '',
+        urls: [],
+      })
+    }
+  }, [profile, auth.user, form])
+
+  const updateMutation = useMutation({
+    mutationFn: (data: ProfileFormValues) => {
+      const payload: any = {}
+      if (data.firstName) payload.firstName = data.firstName
+      if (data.lastName) payload.lastName = data.lastName
+      if (data.email) payload.email = data.email
+      if (data.bio) payload.bio = data.bio
+      if (data.urls && data.urls.length > 0) {
+        payload.urls = data.urls.map((url) => url.value).filter((url) => url && url !== '')
+      }
+      return apiService.updateProfile(payload)
+    },
+    onSuccess: (data) => {
+      // Update auth store with new user data
+      if (data) {
+        auth.setUser({
+          ...auth.user,
+          firstName: data.firstName || auth.user?.firstName,
+          lastName: data.lastName || auth.user?.lastName,
+          email: data.email || auth.user?.email,
+        })
+      }
+      queryClient.invalidateQueries({ queryKey: ['user-profile'] })
+      toast.success('Profile updated successfully')
+    },
+    onError: (error: any) => {
+      toast.error(
+        error.response?.data?.error?.message ||
+          error.response?.data?.message ||
+          error.message ||
+          'Failed to update profile'
+      )
+    },
   })
 
   const { fields, append } = useFieldArray({
@@ -68,24 +140,47 @@ export function ProfileForm() {
     control: form.control,
   })
 
+  if (isLoadingProfile) {
+    return (
+      <div className='flex items-center justify-center py-8'>
+        <Loader2 className='h-6 w-6 animate-spin' />
+      </div>
+    )
+  }
+
   return (
     <Form {...form}>
       <form
-        onSubmit={form.handleSubmit((data) => showSubmittedData(data))}
+        onSubmit={form.handleSubmit((data) => updateMutation.mutate(data))}
         className='space-y-8'
       >
         <FormField
           control={form.control}
-          name='username'
+          name='firstName'
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Username</FormLabel>
+              <FormLabel>First Name</FormLabel>
               <FormControl>
-                <Input placeholder='shadcn' {...field} />
+                <Input placeholder='John' {...field} />
               </FormControl>
               <FormDescription>
-                This is your public display name. It can be your real name or a
-                pseudonym. You can only change this once every 30 days.
+                Your first name as it appears on your profile.
+              </FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name='lastName'
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Last Name</FormLabel>
+              <FormControl>
+                <Input placeholder='Doe' {...field} />
+              </FormControl>
+              <FormDescription>
+                Your last name as it appears on your profile.
               </FormDescription>
               <FormMessage />
             </FormItem>
@@ -97,21 +192,11 @@ export function ProfileForm() {
           render={({ field }) => (
             <FormItem>
               <FormLabel>Email</FormLabel>
-              <Select onValueChange={field.onChange} defaultValue={field.value}>
-                <FormControl>
-                  <SelectTrigger>
-                    <SelectValue placeholder='Select a verified email to display' />
-                  </SelectTrigger>
-                </FormControl>
-                <SelectContent>
-                  <SelectItem value='m@example.com'>m@example.com</SelectItem>
-                  <SelectItem value='m@google.com'>m@google.com</SelectItem>
-                  <SelectItem value='m@support.com'>m@support.com</SelectItem>
-                </SelectContent>
-              </Select>
+              <FormControl>
+                <Input type='email' placeholder='john@example.com' {...field} />
+              </FormControl>
               <FormDescription>
-                You can manage verified email addresses in your{' '}
-                <Link to='/'>email settings</Link>.
+                Your email address. This will be used for account notifications.
               </FormDescription>
               <FormMessage />
             </FormItem>
@@ -170,7 +255,16 @@ export function ProfileForm() {
             Add URL
           </Button>
         </div>
-        <Button type='submit'>Update profile</Button>
+        <Button type='submit' disabled={updateMutation.isPending}>
+          {updateMutation.isPending ? (
+            <>
+              <Loader2 className='mr-2 h-4 w-4 animate-spin' />
+              Updating...
+            </>
+          ) : (
+            'Update profile'
+          )}
+        </Button>
       </form>
     </Form>
   )

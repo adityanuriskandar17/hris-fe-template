@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import useDialogState from '@/hooks/use-dialog-state'
+import { useAuthStore } from '@/stores/auth-store'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import {
@@ -16,6 +17,25 @@ import { SignOutDialog } from '@/components/sign-out-dialog'
 
 export function ProfileDropdown() {
   const [open, setOpen] = useDialogState()
+  const { auth } = useAuthStore()
+
+  // Get user data from auth store
+  const user = auth.user
+  const userName = user
+    ? user.firstName && user.lastName
+      ? `${user.firstName} ${user.lastName}`
+      : user.firstName || user.lastName || user.email.split('@')[0] || 'User'
+    : 'Guest'
+  const userEmail = user?.email || 'guest@example.com'
+  const userInitials = user
+    ? user.firstName && user.lastName
+      ? `${user.firstName[0]}${user.lastName[0]}`.toUpperCase()
+      : user.firstName
+        ? user.firstName[0].toUpperCase()
+        : user.lastName
+          ? user.lastName[0].toUpperCase()
+          : user.email[0].toUpperCase()
+    : 'GU'
 
   return (
     <>
@@ -23,17 +43,20 @@ export function ProfileDropdown() {
         <DropdownMenuTrigger asChild>
           <Button variant='ghost' className='relative h-8 w-8 rounded-full'>
             <Avatar className='h-8 w-8'>
-              <AvatarImage src='/avatars/01.png' alt='@shadcn' />
-              <AvatarFallback>HR</AvatarFallback>
+              <AvatarImage
+                src={user?.avatar || `/avatars/${userEmail.split('@')[0]}.jpg`}
+                alt={userName}
+              />
+              <AvatarFallback>{userInitials}</AvatarFallback>
             </Avatar>
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent className='w-56' align='end' forceMount>
           <DropdownMenuLabel className='font-normal'>
             <div className='flex flex-col gap-1.5'>
-              <p className='text-sm leading-none font-medium'>hris</p>
+              <p className='text-sm leading-none font-medium'>{userName}</p>
               <p className='text-muted-foreground text-xs leading-none'>
-                hris@gmail.com
+                {userEmail}
               </p>
             </div>
           </DropdownMenuLabel>

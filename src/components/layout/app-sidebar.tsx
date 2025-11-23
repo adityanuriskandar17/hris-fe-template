@@ -6,6 +6,7 @@ import {
   SidebarHeader,
   SidebarRail,
 } from '@/components/ui/sidebar'
+import { useAuthStore } from '@/stores/auth-store'
 // import { AppTitle } from './app-title'
 import { sidebarData } from './data/sidebar-data'
 import { NavGroup } from './nav-group'
@@ -14,6 +15,28 @@ import { TeamSwitcher } from './team-switcher'
 
 export function AppSidebar() {
   const { collapsible, variant } = useLayout()
+  const { auth } = useAuthStore()
+
+  // Get user data from auth store or use fallback
+  const authUser = auth.user
+  const user = authUser
+    ? {
+        name:
+          authUser.firstName && authUser.lastName
+            ? `${authUser.firstName} ${authUser.lastName}`
+            : authUser.firstName ||
+              authUser.lastName ||
+              authUser.email.split('@')[0] ||
+              'User',
+        email: authUser.email,
+        avatar: `/avatars/${authUser.email.split('@')[0]}.jpg`,
+      }
+    : {
+        name: 'Guest',
+        email: 'guest@example.com',
+        avatar: '/avatars/shadcn.jpg',
+      }
+
   return (
     <Sidebar collapsible={collapsible} variant={variant}>
       <SidebarHeader>
@@ -29,7 +52,7 @@ export function AppSidebar() {
         ))}
       </SidebarContent>
       <SidebarFooter>
-        <NavUser user={sidebarData.user} />
+        <NavUser user={user} />
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>
